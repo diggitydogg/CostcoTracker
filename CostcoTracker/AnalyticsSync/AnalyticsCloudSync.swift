@@ -85,6 +85,14 @@ final class AnalyticsCloudSync: ObservableObject {
     @Published private(set) var lastFullSyncAt: Date?
     /// A website request is waiting for a Costco refresh on this iPhone.
     @Published private(set) var requestNeedsCostcoRefresh = false
+    /// Coupon-book deals saved on the website, kept on this iPhone for checks in the store.
+    @Published private(set) var couponDeals: [AnalyticsCouponDeal] = []
+    @Published private(set) var couponDealsFetchedAt: Date?
+    @Published private(set) var couponDealsError: String?
+    @Published private(set) var isRefreshingCouponDeals = false
+
+    /// Deals are downloaded at most this often unless the user refreshes.
+    static let couponDealsRefreshInterval: TimeInterval = 6 * 60 * 60
 
     private let deps: AnalyticsCloudDependencies
     private let log = Logger(subsystem: "com.danmcgoldrick.CostcoTracker", category: "AnalyticsCloudSync")
@@ -157,6 +165,10 @@ final class AnalyticsCloudSync: ObservableObject {
         lastError = d.string(forKey: AnalyticsCloudDefaultsKey.lastError)
         lastFullSyncAt = date(AnalyticsCloudDefaultsKey.lastFullSyncAt)
         requestNeedsCostcoRefresh = pendingRequestId != nil
+        let cache = deps.stateStore.loadCouponDeals()
+        couponDeals = cache?.deals ?? []
+        couponDealsFetchedAt = cache?.fetchedAt
+        couponDealsError = nil
     }
 
     private func date(_ key: String) -> Date? {
@@ -305,6 +317,8 @@ final class AnalyticsCloudSync: ObservableObject {
             await resumeInterruptedUpload()
         }
         await checkSyncRequests(allowUpload: true)
+        // Deals for in-store checks (at most every few hours).
+        await refreshCouponDeals()
     }
 
     /// Call when the Costco sync sheet is shown.
@@ -617,6 +631,46 @@ final class AnalyticsCloudSync: ObservableObject {
 
     static func exclusionNote(_ excluded: Int) -> String {
         excluded == 0 ? "" : ". \(excluded) record\(excluded == 1 ? "" : "s") couldn't be represented and were skipped"
+    }
+
+    // MARK: Coupon-book deals
+
+    /// Downloads the coupon-book deals saved on the website (one small
+    /// request to the owner's own cloud; nothing is sent but the device
+    /// token). Skipped if downloaded recently, unless `force`. Kept on the
+    /// phone so in-store checks work offline.
+    func refreshCouponDeals(force: Bool = false) async {
+        guard case .connected = connection, !isRefreshingCouponDeals else { return }
+        if !force, let at = couponDealsFetchedAt, deps.now().timeIntervalSince(at) < Self.couponDealsRefreshInterval { return }
+        isRefreshingCouponDeals = true
+        defer { isRefreshingCouponDeals = false }
+        do {
+            let deals = try await client().couponDeals()
+            let cache = AnalyticsCouponDealCache(deals: deals, fetchedAt: deps.now())
+            try? deps.stateStore.saveCouponDeals(cache)
+            couponDeals = deals
+            couponDealsFetchedAt = cache.fetchedAt
+            couponDealsError = nil
+        } catch let error as AnalyticsAPIError {
+            if error.isUnauthenticated {
+                markRevoked()
+                return
+            }
+            couponDealsError = Self.couponDealsMessage(error)
+        } catch {
+            couponDealsError = "Couldn't update coupon deals. Try again."
+        }
+    }
+
+    static func couponDealsMessage(_ error: AnalyticsAPIError) -> String {
+        switch error {
+        case .network:
+            return "No connection. Showing the deals saved on this iPhone."
+        case .server(_, "deals_not_configured", _, _, _), .server(404, _, _, _, _):
+            return "Coupon deals aren't set up on your CostcoTracker Analytics site yet."
+        default:
+            return "Couldn't update coupon deals (\(describe(error)))."
+        }
     }
 
     /// Error text for the UI: server code and record paths only, never values.

@@ -153,6 +153,8 @@ final class FakeAnalyticsServer: AnalyticsHTTPTransport {
     var returns: [String: Data] = [:]
     var adjustments: [String: Data] = [:]
     var tombstoned: Set<String> = []
+    /// Coupon-book deals returned by GET /api/deals.
+    var couponDeals: [[String: Any]] = []
     var log: [Recorded] = []
     var faults: [Fault] = []
     private var deviceCounter = 0
@@ -273,6 +275,9 @@ final class FakeAnalyticsServer: AnalyticsHTTPTransport {
             return captures
         }
 
+        if match("GET", "api/deals") != nil {
+            return respond(url, 200, ["deals": couponDeals])
+        }
         if match("GET", "api/device/config") != nil {
             return respond(url, 200, ["deviceId": device.id, "idKey": idKey, "formatVersion": 1, "limits": ["maxRowsPerBatch": 200]])
 

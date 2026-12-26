@@ -81,6 +81,18 @@ What gets uploaded:
 - Costco sign-in details, receipt barcodes and order numbers never leave the phone.
 - The connection key lives only in the iOS Keychain and is not part of CostcoTracker backups.
 
+#### Coupon deals
+
+The website can read the current Costco coupon books (from Costco Insider's public coupon-book pages). Once connected, the **Deals** tab shows those deals on your iPhone:
+
+- price adjustments you may be able to claim (bought in the last 30 days for more than the coupon price);
+- deals on things you've bought before;
+- every deal, searchable by item number or product.
+
+After you scan or type an item number, the scan result shows the item's coupon and can fill in the coupon price for **Check Price Adjustment**.
+
+The deals are kept on the phone, so checks work in the store without a signal. They update when the app opens (at most every few hours) and when you pull down to refresh. The phone downloads only the deal facts from your own website; it never contacts Costco Insider. Deals were read automatically, so each links to its coupon page to check.
+
 Details: [`docs/ANALYTICS_CLOUD_SYNC.md`](docs/ANALYTICS_CLOUD_SYNC.md).
 
 ## Install with SideStore

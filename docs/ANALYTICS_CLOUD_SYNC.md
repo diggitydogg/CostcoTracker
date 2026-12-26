@@ -103,6 +103,15 @@ A manual upload with stale Costco data does **not** claim to fulfil the request.
 
 **Revoked token.** A 401 clears the token and shows "disconnected by website; create a new code".
 
+### Coupon-book deals (read-only)
+
+`GET /api/deals` (device token) returns the deal facts the website read from current coupon books: item number, product text, amount off and/or "your cost", limit, dates and links to the source page and post. Nothing is sent but the token.
+
+- `AnalyticsCloudSync.refreshCouponDeals(force:)` runs on launch and foreground (at most every 6 hours, after any upload work) and on pull-to-refresh in the Deals tab.
+- The deals are cached in `coupon-deals.json` next to the upload state (excluded from backup) and are removed on disconnect.
+- A network error keeps the cached deals; a 401 disconnects as for uploads.
+- Matching (`AnalyticsCouponDeals.swift`, pure and tested) mirrors the website's rules: item numbers match ignoring leading zeros; a price adjustment needs a warehouse purchase in the last 30 days above the coupon price, counting the coupon's limit from the newest purchase. With only an amount off, the price is estimated from the last purchase before the coupon started.
+
 ## Exact ID derivation
 
 ```

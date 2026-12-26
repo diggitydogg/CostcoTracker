@@ -153,6 +153,17 @@ final class AnalyticsUploadStateStore {
 
     private var planURL: URL { directory.appendingPathComponent("inflight-run.json") }
     private var hashesURL: URL { directory.appendingPathComponent("uploaded-units.json") }
+    private var couponDealsURL: URL { directory.appendingPathComponent("coupon-deals.json") }
+
+    /// Coupon-book deals as last downloaded (deal facts only; no purchase data).
+    func loadCouponDeals() -> AnalyticsCouponDealCache? {
+        guard let data = try? Data(contentsOf: couponDealsURL) else { return nil }
+        return try? JSONDecoder().decode(AnalyticsCouponDealCache.self, from: data)
+    }
+
+    func saveCouponDeals(_ cache: AnalyticsCouponDealCache) throws {
+        try write(try JSONEncoder().encode(cache), to: couponDealsURL)
+    }
 
     func loadPlan() -> AnalyticsUploadPlan? {
         guard let data = try? Data(contentsOf: planURL) else { return nil }
@@ -182,6 +193,7 @@ final class AnalyticsUploadStateStore {
     func clearAll() {
         try? fileManager.removeItem(at: planURL)
         try? fileManager.removeItem(at: hashesURL)
+        try? fileManager.removeItem(at: couponDealsURL)
     }
 
     private func write(_ data: Data, to url: URL) throws {

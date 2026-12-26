@@ -12,6 +12,7 @@ import Foundation
 //   PUT  /api/sync/runs/:runId/batches/:seq         idempotent batch upload
 //   POST /api/sync/runs/:runId/complete             {batchCount, manifest?}
 //   POST /api/sync/runs/:runId/abort
+//   GET  /api/deals                                 → {deals:[coupon-book deal facts]} (read-only)
 //
 // The device token is sent only as an Authorization header to the configured
 // Analytics origin. Request/response bodies, tokens and keys are never logged.
@@ -203,6 +204,15 @@ struct AnalyticsAPIClient {
     func abortRun(runId: String) async throws {
         struct Response: Decodable { var run: AnalyticsRunInfo }
         let _: Response = try await request("POST", "/api/sync/runs/\(pathComponent(runId))/abort", body: EmptyBody())
+    }
+
+    // MARK: Coupon-book deals
+
+    /// Deal facts the website read from current coupon books (not ended). Read-only.
+    func couponDeals() async throws -> [AnalyticsCouponDeal] {
+        struct Response: Decodable { var deals: [AnalyticsCouponDeal] }
+        let response: Response = try await request("GET", "/api/deals")
+        return response.deals
     }
 
     // MARK: Plumbing

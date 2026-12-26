@@ -183,6 +183,19 @@ struct CostcoTrackerRootView: View {
                 }
 
 
+            // Coupon Deals (from CostcoTracker Analytics)
+
+            CouponDealsView()
+                .tabItem {
+
+                    Label(
+                        "Deals",
+                        systemImage:
+                            "ticket.fill"
+                    )
+                }
+
+
             // Returns
 
             SavedReturnsView()
