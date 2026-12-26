@@ -271,10 +271,17 @@ struct CouponDealsView: View {
 
         today = CouponDeals.today()
 
+        // Read the purchases here (the database lives on the main actor);
+        // matching itself is pure.
+        let items = Set(cloud.couponDeals.map { CouponDeals.normalized($0.itemNumber) })
+        let purchases = Dictionary(
+            uniqueKeysWithValues: items.map { ($0, CouponDealPurchases.purchases(for: $0)) }
+        )
+
         let result = CouponDeals.matchAll(
             cloud.couponDeals,
             today: today,
-            purchases: CouponDealPurchases.purchases(for:)
+            purchases: { purchases[CouponDeals.normalized($0)] ?? [] }
         )
 
         adjustments = result.adjustments
