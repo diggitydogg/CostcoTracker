@@ -933,6 +933,14 @@ struct ContentView: View {
                 }
 
 
+                // In the coupon book (deals saved on this iPhone)
+
+                ForEach(scannedCouponDeals) { deal in
+
+                    couponDealCard(deal)
+                }
+
+
                 // Check Price (price adjustment)
 
                 Button {
@@ -1034,6 +1042,102 @@ struct ContentView: View {
             }
             .padding(.top, 2)
         }
+    }
+
+
+    // MARK: - Coupon Book
+
+    private var scannedCouponDeals: [AnalyticsCouponDeal] {
+
+        CouponDeals.deals(
+            for: trimmedItemNumber,
+            in: analyticsCloud.couponDeals,
+            today: CouponDeals.today()
+        )
+    }
+
+    @ViewBuilder
+    private func couponDealCard(
+        _ deal: AnalyticsCouponDeal
+    ) -> some View {
+
+        let today = CouponDeals.today()
+        let match = scannedProduct == nil
+            ? nil
+            : CouponDealPurchases.match(deal, today: today)
+        let started = deal.validFrom <= today
+        // The coupon's price, or an estimate only when it found an adjustment.
+        let priceCents = started
+            ? (deal.yourCostCents ?? (match?.kind == .adjustment ? match?.priceNowCents : nil))
+            : nil
+        let isEstimate = deal.yourCostCents == nil
+
+        VStack(
+            alignment: .leading,
+            spacing: 6
+        ) {
+
+            Label(
+                "In the coupon book",
+                systemImage: "ticket.fill"
+            )
+            .font(.subheadline.bold())
+            .foregroundStyle(.blue)
+
+            Text(CouponDeals.terms(deal, today: today))
+                .font(.subheadline)
+
+            if let match,
+               match.kind == .adjustment {
+
+                Text(
+                    "You may be owed \(match.priceIsEstimate ? "about " : "")\(CouponDeals.money(match.savingsCents)) on purchases in the last 30 days."
+                )
+                .font(.caption.bold())
+                .foregroundStyle(.green)
+            }
+
+            if let priceCents,
+               Double(shelfPrice).map({ Int(($0 * 100).rounded()) }) != priceCents {
+
+                Button {
+
+                    shelfPrice = String(
+                        format: "%.2f",
+                        Double(priceCents) / 100
+                    )
+
+                } label: {
+
+                    Text(
+                        "Use \(isEstimate ? "estimated " : "")coupon price \(CouponDeals.money(priceCents))"
+                    )
+                    .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+            }
+
+            HStack(spacing: 4) {
+
+                Text("Read automatically from \(deal.title). Check the sign.")
+
+                if let page = CouponDealPurchases.link(deal.pageUrl) {
+
+                    Link("Coupon page", destination: page)
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .padding(10)
+        .frame(
+            maxWidth: .infinity,
+            alignment: .leading
+        )
+        .background(
+            Color.blue.opacity(0.08)
+        )
+        .cornerRadius(10)
     }
 
 
