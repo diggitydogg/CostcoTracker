@@ -27,6 +27,16 @@ struct ContentView: View {
     @State private var directHistoryItemNumber = ""
     @State private var showDirectPurchaseHistory = false
 
+    // Scan first, then choose what to do. The photo stays in memory only
+    // (it can go with a return the user saves). Suggestions come from words
+    // on a package when no item number was on it.
+    @State private var capturedPhoto: UIImage? = nil
+    @State private var photoSuggestions: [ReturnProduct] = []
+    @State private var captureMessage: String? = nil
+    // The item number's product in your purchases (nil if never bought).
+    @State private var scannedProduct: ReturnProduct? = nil
+    @State private var returnProduct: ReturnProduct? = nil
+
     @StateObject private var priceQueue =
         PriceMatchQueue.shared
 
@@ -217,7 +227,7 @@ struct ContentView: View {
                         } label: {
 
                             Label(
-                                "Scan Shelf Price",
+                                "Scan Tag or Product",
                                 systemImage: "camera.fill"
                             )
                             .font(.headline)
@@ -276,8 +286,8 @@ struct ContentView: View {
 
                                 Text(
                                     isProcessing
-                                    ? "Scanning Placard..."
-                                    : "Select Photo from Library"
+                                    ? "Reading Photo…"
+                                    : "Choose Photo"
                                 )
                             }
                             .frame(maxWidth: .infinity)
@@ -499,155 +509,9 @@ struct ContentView: View {
                         .padding(.top, 2)
 
 
-                        // MARK: Check Price
+                        // MARK: Photo Result and Actions
 
-                        Button {
-
-                            guard !isCheckingPrice else {
-                                return
-                            }
-
-                            // Dismiss the keyboard immediately.
-                            focusedField = nil
-
-                            UIApplication.shared.sendAction(
-                                #selector(UIResponder.resignFirstResponder),
-                                to: nil,
-                                from: nil,
-                                for: nil
-                            )
-
-                            // Immediate tactile confirmation that the tap registered.
-                            UIImpactFeedbackGenerator(style: .light)
-                                .impactOccurred()
-
-                            // Immediately change the UI so the user knows
-                            // the search is underway.
-                            isCheckingPrice = true
-
-                            // Remove any result from the previous search.
-                            matches = []
-                            searchPerformed = false
-
-                            // Give SwiftUI a moment to display the progress state
-                            // before the database lookup begins.
-                            DispatchQueue.main.asyncAfter(
-                                deadline: .now() + 0.08
-                            ) {
-
-                                runSearch()
-
-                                isCheckingPrice = false
-                            }
-
-                        } label: {
-
-                            HStack(
-                                spacing: 10
-                            ) {
-
-                                if isCheckingPrice {
-
-                                    ProgressView()
-                                        .tint(.white)
-
-                                    Text("Checking Price…")
-
-                                } else {
-
-                                    Text("Check Price")
-                                }
-                            }
-                            .font(.headline)
-                            .fontWeight(.bold)
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(Color.blue)
-                            .foregroundColor(.white)
-                            .cornerRadius(12)
-                        }
-                        .disabled(isCheckingPrice)
-                        .opacity(
-                            isCheckingPrice
-                            ? 0.85
-                            : 1
-                        )
-                        .disabled(
-                            itemNumber
-                                .trimmingCharacters(
-                                    in:
-                                        .whitespacesAndNewlines
-                                )
-                                .isEmpty ||
-                            Double(shelfPrice) == nil
-                        )
-                        .opacity(
-                            itemNumber
-                                .trimmingCharacters(
-                                    in:
-                                        .whitespacesAndNewlines
-                                )
-                                .isEmpty ||
-                            Double(shelfPrice) == nil
-                            ? 0.55
-                            : 1
-                        )
-
-
-                        // MARK: View Purchase History (direct, item-number only)
-
-                        Button {
-
-                            let trimmedItemNumber =
-                                itemNumber.trimmingCharacters(
-                                    in: .whitespacesAndNewlines
-                                )
-
-                            guard !trimmedItemNumber.isEmpty else {
-                                return
-                            }
-
-                            focusedField = nil
-
-                            UIApplication.shared.sendAction(
-                                #selector(UIResponder.resignFirstResponder),
-                                to: nil,
-                                from: nil,
-                                for: nil
-                            )
-
-                            directHistoryItemNumber = trimmedItemNumber
-                            showDirectPurchaseHistory = true
-
-                        } label: {
-
-                            Label(
-                                "View Purchase History",
-                                systemImage: "chart.bar.doc.horizontal"
-                            )
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            .frame(maxWidth: .infinity)
-                            .padding(10)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(.blue)
-                        .disabled(
-                            itemNumber
-                                .trimmingCharacters(
-                                    in: .whitespacesAndNewlines
-                                )
-                                .isEmpty
-                        )
-                        .opacity(
-                            itemNumber
-                                .trimmingCharacters(
-                                    in: .whitespacesAndNewlines
-                                )
-                                .isEmpty
-                            ? 0.55
-                            : 1
-                        )
+                        scanResultSection
                     }
                     .padding()
                     .background(Color.white)
@@ -752,11 +616,38 @@ struct ContentView: View {
                 )
             }
 
+            .navigationDestination(
+                item: $returnProduct
+            ) { product in
+
+                ReturnPurchaseHistoryView(
+                    product: product,
+                    productImage: capturedPhoto
+                )
+            }
+
             .onAppear {
 
                 dbCount =
                     DBManager.shared
                         .getReceiptCount()
+            }
+
+            // A new item number or price makes earlier results stale.
+            .onChange(of: itemNumber) {
+
+                matches = []
+                priceAdjustments = []
+                searchPerformed = false
+                scannedProduct = purchasedProduct(
+                    for: trimmedItemNumber
+                )
+            }
+
+            .onChange(of: shelfPrice) {
+
+                matches = []
+                searchPerformed = false
             }
 
             // CostcoTracker Analytics: upload after a successful Costco sync.
@@ -792,7 +683,9 @@ struct ContentView: View {
                         DBManager.shared
                             .getReceiptCount()
 
-                    if !itemNumber.isEmpty,
+                    // Refresh a price check that is already on screen.
+                    if searchPerformed,
+                       !itemNumber.isEmpty,
                        Double(shelfPrice) != nil {
 
                         runSearch()
@@ -817,14 +710,7 @@ struct ContentView: View {
         _ image: UIImage
     ) {
 
-        isProcessing = true
-
-        matches = []
-        priceAdjustments = []
-        searchPerformed = false
-
-        itemNumber = ""
-        shelfPrice = ""
+        beginCapture(image)
 
         extractDataFromImage(
             image: image
@@ -851,14 +737,11 @@ struct ContentView: View {
                         )
                 }
 
-                self.isProcessing =
-                    false
-
-                if foundItem != nil &&
-                    foundPrice != nil {
-
-                    self.runSearch()
-                }
+                self.finishCapture(
+                    image: image,
+                    foundItem: foundItem,
+                    foundPrice: foundPrice
+                )
             }
         }
     }
@@ -884,6 +767,9 @@ struct ContentView: View {
 
                let uiImage =
                 UIImage(data: data) {
+
+                // This Task runs on the main actor, like the view.
+                beginCapture(uiImage)
 
                 extractDataFromImage(
                     image: uiImage
@@ -911,17 +797,408 @@ struct ContentView: View {
                                 )
                         }
 
-                        self.isProcessing =
-                            false
-
-                        if foundItem != nil &&
-                            foundPrice != nil {
-
-                            self.runSearch()
-                        }
+                        self.finishCapture(
+                            image: uiImage,
+                            foundItem: foundItem,
+                            foundPrice: foundPrice
+                        )
                     }
                 }
             }
+        }
+    }
+
+
+    // MARK: - Scan Result: What Do You Want to Do?
+
+    @ViewBuilder
+    private var scanResultSection: some View {
+
+        // MARK: Photo Result
+
+        if let captureMessage {
+
+            Text(captureMessage)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(
+                    maxWidth: .infinity,
+                    alignment: .leading
+                )
+        }
+
+
+        // MARK: Which Item? (package photo, no item number)
+
+        if !photoSuggestions.isEmpty {
+
+            VStack(
+                alignment: .leading,
+                spacing: 8
+            ) {
+
+                Text("Which item is this?")
+                    .font(.subheadline.bold())
+
+                Text(
+                    "Words on the package match these purchases. It's a suggestion: pick the right one."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                ForEach(
+                    Array(photoSuggestions.prefix(5))
+                ) { product in
+
+                    Button {
+
+                        itemNumber = product.itemNumber
+                        photoSuggestions = []
+                        captureMessage = nil
+
+                    } label: {
+
+                        HStack {
+
+                            VStack(
+                                alignment: .leading,
+                                spacing: 2
+                            ) {
+
+                                Text(product.description)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.primary)
+
+                                Text(
+                                    "Item #\(product.itemNumber) · bought \(product.purchaseCount)×"
+                                )
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            }
+
+                            Spacer()
+
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(10)
+                        .background(
+                            Color(UIColor.systemGray6)
+                        )
+                        .cornerRadius(10)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+
+
+        // MARK: What Do You Want to Do?
+
+        if trimmedItemNumber.isEmpty {
+
+            if photoSuggestions.isEmpty {
+
+                Text(
+                    "Scan a shelf tag, sign or product, or type an item number. Then choose what to do with it."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            }
+
+        } else {
+
+            VStack(
+                alignment: .leading,
+                spacing: 10
+            ) {
+
+                Text("What do you want to do?")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(.secondary)
+
+                if let scannedProduct {
+
+                    Text(scannedProduct.description)
+                        .font(.subheadline)
+
+                } else {
+
+                    Text(
+                        "Item #\(trimmedItemNumber) isn't in your synced purchases."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+
+
+                // Check Price (price adjustment)
+
+                Button {
+
+                    startPriceCheck()
+
+                } label: {
+
+                    HStack(spacing: 10) {
+
+                        if isCheckingPrice {
+
+                            ProgressView()
+                                .tint(.white)
+
+                            Text("Checking Price…")
+
+                        } else {
+
+                            Label(
+                                "Check Price Adjustment",
+                                systemImage: "tag"
+                            )
+                        }
+                    }
+                    .font(.headline)
+                    .fontWeight(.bold)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(Color.blue)
+                    .foregroundColor(.white)
+                    .cornerRadius(12)
+                }
+                .disabled(
+                    isCheckingPrice ||
+                    Double(shelfPrice) == nil
+                )
+                .opacity(
+                    Double(shelfPrice) == nil
+                    ? 0.55
+                    : (isCheckingPrice ? 0.85 : 1)
+                )
+
+                if Double(shelfPrice) == nil {
+
+                    Text("Enter the shelf price to check for a price adjustment.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+
+                // View Purchase History
+
+                Button {
+
+                    dismissKeyboard()
+
+                    directHistoryItemNumber = trimmedItemNumber
+                    showDirectPurchaseHistory = true
+
+                } label: {
+
+                    Label(
+                        "View Purchase History",
+                        systemImage: "chart.bar.doc.horizontal"
+                    )
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity)
+                    .padding(10)
+                }
+                .buttonStyle(.bordered)
+                .tint(.blue)
+
+
+                // Start a Return
+
+                Button {
+
+                    dismissKeyboard()
+
+                    returnProduct = scannedProduct
+
+                } label: {
+
+                    Label(
+                        "Start a Return",
+                        systemImage: "arrow.uturn.backward.circle"
+                    )
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity)
+                    .padding(10)
+                }
+                .buttonStyle(.bordered)
+                .tint(.blue)
+                .disabled(scannedProduct == nil)
+                .opacity(scannedProduct == nil ? 0.55 : 1)
+            }
+            .padding(.top, 2)
+        }
+    }
+
+
+    // MARK: - Scan First, Then Choose
+
+    private var trimmedItemNumber: String {
+
+        itemNumber.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+    }
+
+    private func dismissKeyboard() {
+
+        focusedField = nil
+
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil,
+            from: nil,
+            for: nil
+        )
+    }
+
+    // A new photo replaces everything from the previous one.
+    private func beginCapture(_ image: UIImage) {
+
+        isProcessing = true
+
+        matches = []
+        priceAdjustments = []
+        searchPerformed = false
+
+        itemNumber = ""
+        shelfPrice = ""
+
+        capturedPhoto = image
+        photoSuggestions = []
+        captureMessage = nil
+    }
+
+    // Fill in what the photo showed. Nothing runs automatically: the user
+    // chooses what to do with it. Without an item number on the photo, words
+    // on the package suggest purchases (the Return Finder's matching).
+    private func finishCapture(
+        image: UIImage,
+        foundItem: String?,
+        foundPrice: Double?
+    ) {
+
+        if let foundItem {
+            itemNumber = foundItem
+        }
+
+        if let foundPrice {
+            shelfPrice = String(format: "%.2f", foundPrice)
+        }
+
+        guard foundItem == nil else {
+
+            isProcessing = false
+            captureMessage = foundPrice == nil
+                ? "Found the item number. Add the shelf price to check for a price adjustment."
+                : nil
+            return
+        }
+
+        ReturnPhotoScanner.scan(image: image) { result in
+
+            isProcessing = false
+
+            switch result {
+
+            case .failure:
+
+                captureMessage = "Couldn't read an item number. Type it below, or try a closer photo of the tag or label."
+
+            case .success(let scan):
+
+                photoSuggestions = suggestedProducts(
+                    for: scan.searchTerms
+                )
+
+                if photoSuggestions.isEmpty {
+
+                    captureMessage = "Couldn't read an item number, and no purchases match the words on it. Type the item number below."
+                }
+            }
+        }
+    }
+
+    // Your purchased product with exactly this item number (leading zeros ignored).
+    private func purchasedProduct(
+        for item: String
+    ) -> ReturnProduct? {
+
+        guard !item.isEmpty else {
+            return nil
+        }
+
+        let wanted = String(item.drop { $0 == "0" })
+
+        return DBManager.shared
+            .findReturnProducts(matching: wanted.isEmpty ? item : wanted)
+            .first {
+                $0.itemNumber == item ||
+                String($0.itemNumber.drop { $0 == "0" }) == wanted
+            }
+    }
+
+    // Purchases whose receipt descriptions share the most words with the
+    // package. A suggestion only, never assumed to be the item.
+    private func suggestedProducts(
+        for terms: [String]
+    ) -> [ReturnProduct] {
+
+        var byItem: [String: (product: ReturnProduct, hits: Int)] = [:]
+
+        for term in terms.prefix(12) {
+
+            for product in DBManager.shared.findReturnProducts(matching: term) {
+
+                byItem[product.itemNumber] = (
+                    product: product,
+                    hits: (byItem[product.itemNumber]?.hits ?? 0) + 1
+                )
+            }
+        }
+
+        return byItem.values
+            .sorted {
+                $0.hits != $1.hits
+                    ? $0.hits > $1.hits
+                    : $0.product.purchaseCount > $1.product.purchaseCount
+            }
+            .prefix(5)
+            .map(\.product)
+    }
+
+    private func startPriceCheck() {
+
+        guard !isCheckingPrice else {
+            return
+        }
+
+        dismissKeyboard()
+
+        // Immediate tactile confirmation that the tap registered.
+        UIImpactFeedbackGenerator(style: .light)
+            .impactOccurred()
+
+        // Show progress, and remove any result from the previous check.
+        isCheckingPrice = true
+        matches = []
+        searchPerformed = false
+
+        // Give SwiftUI a moment to display the progress state
+        // before the database lookup begins.
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + 0.08
+        ) {
+
+            runSearch()
+
+            isCheckingPrice = false
         }
     }
 

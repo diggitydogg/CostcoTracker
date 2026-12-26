@@ -29,7 +29,9 @@ The purchase history screen also rolls the numbers together so you can see total
 
 ### Check for price drops
 
-If you're in Costco and see something you already bought sitting there for less, enter or scan the item number and current shelf price.
+The **Scan** tab works the same way for everything: scan a shelf tag, sign or product (or type the item number), then choose what to do with it: **Check Price Adjustment**, **View Purchase History**, or **Start a Return**. If a package photo has no item number on it, the words on the package suggest matching purchases for you to pick from.
+
+If you're in Costco and see something you already bought sitting there for less, scan the tag (or type the item number and current shelf price) and choose **Check Price Adjustment**.
 
 CostcoTracker compares that against your saved purchase history and shows the difference.
 
