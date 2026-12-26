@@ -412,9 +412,18 @@ private enum ReturnSort: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
-private struct ReturnPurchaseHistoryView: View {
+// Every purchase of one product, to choose the receipt for a return. Opened from
+// Return Finder and from the Scan tab's "Start a Return".
+struct ReturnPurchaseHistoryView: View {
     let product: ReturnProduct
     let productImage: UIImage?
+
+    // Explicit, because the private @State properties make the memberwise
+    // initializer file-private.
+    init(product: ReturnProduct, productImage: UIImage?) {
+        self.product = product
+        self.productImage = productImage
+    }
 
     @StateObject private var returnStore = SavedReturnStore.shared
     @State private var purchases: [ReturnPurchase] = []
